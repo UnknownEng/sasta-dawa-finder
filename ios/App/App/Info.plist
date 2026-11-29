@@ -49,7 +49,7 @@
 	<string>Main</string>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>
-		<string>armv7</string>
+		<string>arm64</string>
 	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
@@ -81,5 +81,13 @@
 	<string>The microphone is used only when you tap the mic to search for a medicine by voice.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Speech recognition turns the medicine name you say into a search.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>The camera is used only when you tap Scan, to read the medicine names on a pack or prescription. The photo stays on your phone.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo of a medicine pack or prescription to read the medicine names. The photo stays on your phone.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save your QR sticker or report to your photos.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Your location is used only when you tap Use my location, to show pharmacies near you.</string>
 </dict>
 </plist>

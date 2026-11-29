@@ -317,3 +317,11 @@ test('website voice search: Web Speech API listens in the UI language', async ()
     dom.window.close();
   }
 });
+
+test('iPhone app: every permission the pages use has its iOS usage text (else iOS closes the app)', () => {
+  const plist = fs.readFileSync(path.join(__dirname, '..', 'ios', 'App', 'App', 'Info.plist'), 'utf8');
+  for (const k of ['NSCameraUsageDescription', 'NSPhotoLibraryUsageDescription', 'NSLocationWhenInUseUsageDescription', 'NSMicrophoneUsageDescription', 'NSSpeechRecognitionUsageDescription']) {
+    assert.match(plist, new RegExp('<key>' + k + '</key>[\\s]*<string>[^<]{20,}</string>'), k);
+  }
+  assert.match(plist, /<string>sastadawa<\/string>/, 'Google sign-in comes back through the sastadawa:// link');
+});
