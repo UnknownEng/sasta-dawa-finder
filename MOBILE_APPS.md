@@ -164,7 +164,9 @@ You **don't need a Mac**. GitHub's macOS machines build and sign the app. You do
 the review notes. Example:
 
 > Sasta Dawa works fully offline. The complete DRAP medicine price database (~20,000 products) is bundled in the app. It
-> adds daily local medicine reminders (My Medicines → Daily reminder), the native share sheet, and English/Urdu with RTL.
+> adds daily local medicine reminders (My Medicines → Daily reminder), on-device scanning of medicine packs and
+> prescriptions with the camera (no upload), voice search with the iPhone's speech recogniser, the native share sheet,
+> and English/Urdu with RTL.
 > No login is required. Prices are official DRAP maximum retail prices; the app gives no dosing or diagnosis advice and
 > shows a "consult your doctor/pharmacist" notice.
 
