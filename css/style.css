@@ -886,3 +886,6 @@ body.as-open .toast { bottom: auto; top: 80px; }
 .native.app-customer .nearby-foot { display: none !important; }
 .native .footer { padding-block: 20px; margin-block-start: 24px; }
 .native.app-customer .app-mini-footer .biz-only { display: none; }
+/* Apps: the bottom menu bar must not cover the last footer line */
+.native main.wrap { padding-bottom: 24px; }
+.native .footer { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
