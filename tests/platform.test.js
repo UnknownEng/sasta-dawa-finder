@@ -62,7 +62,8 @@ test('platform', async (t) => {
     assert.equal(pharmUser.passHash, undefined);
     const raw = fs.readFileSync(path.join(DIR, 'users', pharmUser.id + '.json'), 'utf8');
     assert.ok(!raw.includes('pharmacy-123'));
-    r = await call('/api/account?a=signup', { body: { acceptTerms: true, email: 'SHOP@example.com', name: 'Dup', password: 'whatever-123' }, headers: fresh() });
+    // A second business account on the same email is refused (a Personal one is allowed: see accounts_dual_forgot).
+    r = await call('/api/account?a=signup', { body: { acceptTerms: true, email: 'SHOP@example.com', name: 'Dup', password: 'whatever-123', role: 'clinic' }, headers: fresh() });
     assert.equal(r.status, 409);
   });
 

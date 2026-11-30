@@ -93,6 +93,25 @@
     'Skip to content': 'مواد پر جائیں',
     Account: 'اکاؤنٹ',
     'Search medicines': 'دوائیں تلاش کریں',
+    'Forgot your password?': 'پاس ورڈ بھول گئے؟',
+    'Enter the email of your account. We will email you a 6-digit code.': 'اپنے اکاؤنٹ کی ای میل لکھیں۔ ہم آپ کو 6 ہندسوں کا کوڈ ای میل کریں گے۔',
+    'Send me a code': 'مجھے کوڈ بھیجیں',
+    '6-digit code': '6 ہندسوں کا کوڈ',
+    'Set new password': 'نیا پاس ورڈ رکھیں',
+    'The code works for 10 minutes, once. After 5 wrong tries it stops working.': 'کوڈ 10 منٹ تک، صرف ایک بار کام کرتا ہے۔ 5 غلط کوششوں کے بعد بند ہو جاتا ہے۔',
+    'Send a new code': 'نیا کوڈ بھیجیں',
+    'No email arriving? Check spam, or message us on {wa}.': 'ای میل نہیں آئی؟ اسپیم دیکھیں، یا ہمیں {wa} پر پیغام بھیجیں۔',
+    'Back to sign in': 'واپس سائن اِن',
+    'If this email has an account, we sent it a 6-digit code. It works for 10 minutes.': 'اگر اس ای میل کا اکاؤنٹ ہے تو ہم نے 6 ہندسوں کا کوڈ بھیج دیا ہے۔ یہ 10 منٹ تک کام کرے گا۔',
+    'Enter the 6-digit code from the email.': 'ای میل والا 6 ہندسوں کا کوڈ لکھیں۔',
+    'Password changed. Every other device is signed out.': 'پاس ورڈ بدل گیا۔ باقی تمام ڈیوائسز سے سائن آؤٹ ہو گیا۔',
+    'Which account?': 'کون سا اکاؤنٹ؟',
+    'Which account do you want to open?': 'آپ کون سا اکاؤنٹ کھولنا چاہتے ہیں؟',
+    'This email has two accounts.': 'اس ای میل کے دو اکاؤنٹ ہیں۔',
+    'Create a pharmacy account with this email': 'اسی ای میل سے فارمیسی اکاؤنٹ بنائیں',
+    'Your Personal account stays as it is. You can use the same email and password.': 'آپ کا ذاتی اکاؤنٹ ویسا ہی رہے گا۔ آپ وہی ای میل اور پاس ورڈ استعمال کر سکتے ہیں۔',
+    'Or turn this Personal account into a business account:': 'یا اس ذاتی اکاؤنٹ کو کاروباری اکاؤنٹ بنا دیں:',
+    'The Sasta Dawa for Pharmacies app is for pharmacies, clinics, NGOs and companies.': 'سستا دوا فار فارمیسیز ایپ فارمیسیوں، کلینکس، این جی اوز اور کمپنیوں کے لیے ہے۔',
     'Reservations': 'ریزرویشنز',
     'Stock & prices': 'اسٹاک اور قیمتیں',
     'Refill customers': 'باقاعدہ گاہک',
@@ -628,6 +647,7 @@
       if (S.token && S.user) return renderDashboard('plan', []);
     }
     if (!S.token || !S.user) {
+      if (parts[0] === 'forgot') return renderForgot();
       const mode = parts[0] === 'signup' || (parts[0] !== 'signin' && params.get('mode') === 'signup') ? 'signup' : 'signin';
       return renderAuth(mode);
     }
@@ -717,14 +737,19 @@
             <label class="field">${esc(tr('Password'))}<input class="input" type="password" name="password" autocomplete="current-password" required maxlength="200" dir="ltr"></label>
             <div class="actions"><button type="submit" class="btn btn-primary">${esc(tr('Sign in'))}</button></div>
             <p class="form-msg" role="alert"></p>
-            <p class="small muted" style="margin:0">${tr('Forgot your password? Message us on {wa} from your account\'s phone number.', { wa: `<a href="https://wa.me/${WA_NUMBER}" rel="noopener">WhatsApp <span dir="ltr">${WA_TEXT}</span></a>` })}</p>
+            <p style="margin:0"><a href="#/forgot" id="forgot-link" class="forgot-link">${esc(tr('Forgot your password?'))}</a></p>
           </form>`}
         </div>
       </section>`;
 
+    // "Create a pharmacy account with this email" fills the email in (#/signup?email=…).
+    const preEmail = new URLSearchParams(location.hash.split('?')[1] || '').get('email');
+    if (preEmail && /^[^\s@<>"]+@[^\s@<>"]+$/.test(preEmail)) app.querySelectorAll('input[name="email"]').forEach((i) => (i.value = preEmail));
     onSubmit($('#signin-form'), async (fd, out) => {
       if (!val(fd, 'email') || !val(fd, 'password')) return msg(out, tr('Enter your email and password.'));
-      const r = await api('login', { body: { email: val(fd, 'email'), password: String(fd.get('password') || '') } });
+      const creds = { email: val(fd, 'email'), password: String(fd.get('password') || ''), app: appContext() || undefined };
+      const r = await api('login', { body: creds });
+      if (r && r.choose) return chooseAccount(r.choose, (kind) => api('login', { body: Object.assign({}, creds, { kind }) }), 'password');
       afterAuth(r, 'password');
     });
     onSubmit($('#signup-form'), async (fd, out) => {
@@ -849,9 +874,14 @@
       }
       body.acceptTerms = true;
     }
+    if (appContext()) body.app = appContext();
     msg(out, 'Signing you in…', true);
     try {
       const r = await api('google', { body });
+      if (r && r.choose) {
+        msg(out, '');
+        return chooseAccount(r.choose, (kind) => api('google', { body: Object.assign({}, body, { kind }) }), 'google');
+      }
       afterAuth(r, 'google');
     } catch (e) {
       const m = (e && e.message) || 'Google sign-in failed. Please try again, or use your email below.';
@@ -865,6 +895,88 @@
       }
       msg($('#google-msg'), m);
     }
+  }
+
+  /** The email has a Personal and a Business account and nothing says which: ask, with two big buttons. */
+  function chooseAccount(list, signIn, method) {
+    setTitle(tr('Which account?'));
+    app.innerHTML = `
+      <section class="auth view">
+        <div class="card choose-card">
+          <h1 class="view-title">${esc(tr('Which account do you want to open?'))}</h1>
+          <p class="muted">${esc(tr('This email has two accounts.'))}</p>
+          <div class="choose-list">${list.map((c, i) => `<button type="button" class="btn ${i === 0 ? 'btn-primary' : 'btn-ghost'} choose-btn" data-kind="${esc(c.kind)}"><b>${esc(tr(c.roleName))}</b><span>${esc(c.name)}</span></button>`).join('')}</div>
+          <p class="form-msg" role="alert"></p>
+        </div>
+      </section>`;
+    app.querySelectorAll('.choose-btn').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const out = $('.choose-card .form-msg');
+        app.querySelectorAll('.choose-btn').forEach((x) => (x.disabled = true));
+        try {
+          afterAuth(await signIn(b.dataset.kind), method);
+        } catch (e) {
+          msg(out, (e && e.message) || tr('Something went wrong.'));
+          app.querySelectorAll('.choose-btn').forEach((x) => (x.disabled = false));
+        }
+      })
+    );
+  }
+
+  /** Forgot password: email → 6-digit code (10 minutes, single use) → new password. */
+  function renderForgot() {
+    setTitle(tr('Forgot your password?'));
+    const waLink = `<a href="https://wa.me/${WA_NUMBER}" rel="noopener">WhatsApp <span dir="ltr">${WA_TEXT}</span></a>`;
+    app.innerHTML = `
+      <section class="auth view">
+        <div class="card forgot-card">
+          <h1 class="view-title">${esc(tr('Forgot your password?'))}</h1>
+          <form class="form" id="forgot-form" novalidate>
+            <p>${esc(tr('Enter the email of your account. We will email you a 6-digit code.'))}</p>
+            <label class="field">${esc(tr('Email'))}<input class="input" type="email" name="email" autocomplete="email" required maxlength="200" dir="ltr"></label>
+            <div class="actions"><button type="submit" class="btn btn-primary">${esc(tr('Send me a code'))}</button></div>
+            <p class="form-msg" role="alert"></p>
+          </form>
+          <form class="form" id="reset-form" novalidate hidden>
+            <p id="reset-sent"></p>
+            <label class="field">${esc(tr('6-digit code'))}<input class="input code-input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required dir="ltr"></label>
+            <label class="field">${esc(tr('New password'))} <small class="muted">${esc(tr('(at least 8 characters)'))}</small><input class="input" type="password" name="password" autocomplete="new-password" required minlength="8" maxlength="200" dir="ltr"></label>
+            <div class="actions"><button type="submit" class="btn btn-primary">${esc(tr('Set new password'))}</button></div>
+            <p class="form-msg" role="alert"></p>
+            <p class="small muted">${esc(tr('The code works for 10 minutes, once. After 5 wrong tries it stops working.'))} <button type="button" class="link-btn" id="reset-again">${esc(tr('Send a new code'))}</button></p>
+          </form>
+          <p class="small muted" style="margin-block-start:16px">${tr('No email arriving? Check spam, or message us on {wa}.', { wa: waLink })}</p>
+          <p><a href="#/signin">${esc(tr('Back to sign in'))}</a></p>
+        </div>
+      </section>`;
+    let email = '';
+    const f1 = $('#forgot-form');
+    const f2 = $('#reset-form');
+    onSubmit(f1, async (fd, out) => {
+      email = val(fd, 'email');
+      if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) return msg(out, tr('Please enter a valid email address.'));
+      const r = await api('forgot', { body: { email } });
+      f1.hidden = true;
+      f2.hidden = false;
+      $('#reset-sent').textContent = tr((r && r.message) || 'If this email has an account, we sent it a 6-digit code. It works for 10 minutes.');
+      $('input[name="code"]', f2).focus();
+    });
+    onSubmit(f2, async (fd, out) => {
+      const code = val(fd, 'code').replace(/\s+/g, '');
+      const password = String(fd.get('password') || '');
+      if (!/^\d{6}$/.test(code)) return msg(out, tr('Enter the 6-digit code from the email.'));
+      if (password.length < 8) return msg(out, tr('Password must be at least 8 characters.'));
+      const r = await api('reset-password', { body: { email, code, password, app: appContext() || undefined } });
+      toast(tr('Password changed. Every other device is signed out.'));
+      afterAuth(r, 'password');
+    });
+    $('#reset-again').addEventListener('click', () => {
+      f2.hidden = true;
+      f1.hidden = false;
+      const inp = $('input[name="email"]', f1);
+      inp.value = email;
+      inp.focus();
+    });
   }
 
   function afterAuth(r, method) {
@@ -974,12 +1086,15 @@
     const convert = u.role === 'patient' && appContext() === 'business'
       ? `<div class="card convert-card no-print" id="convert-card">
           <h2>${esc(tr('This is a Personal account'))}</h2>
-          <p>${esc(tr('The Sasta Dawa for Pharmacies app is for pharmacies, clinics, NGOs and companies. Make this a business account to add your pharmacy.'))}</p>
+          <p>${esc(tr('The Sasta Dawa for Pharmacies app is for pharmacies, clinics, NGOs and companies.'))}</p>
+          <div class="actions"><button type="button" class="btn btn-primary" id="new-biz-account">${esc(tr('Create a pharmacy account with this email'))}</button></div>
+          <p class="small muted">${esc(tr('Your Personal account stays as it is. You can use the same email and password.'))}</p>
+          <p style="margin-block-start:16px;font-weight:600">${esc(tr('Or turn this Personal account into a business account:'))}</p>
           <form class="form" id="convert-form">
             <label class="field">${esc(tr('Business type'))}
               <select class="input" name="role">${bizTypes.map((r) => `<option value="${r}"${r === 'pharmacy' ? ' selected' : ''}>${esc(tr(ROLE_LABEL[r]))}</option>`).join('')}</select>
             </label>
-            <button class="btn" type="submit">${esc(tr('Make this a business account'))}</button>
+            <button class="btn btn-ghost" type="submit">${esc(tr('Make this a business account'))}</button>
             <p class="msg" role="status"></p>
           </form>
           <p class="small muted">${esc(tr('Only looking for medicine prices? Use the Sasta Dawa Finder app.'))}</p>
@@ -1010,6 +1125,14 @@
       profile: viewProfile,
     };
     (views[tab] || viewProfile)(el, rest || []);
+    const nb = $('#new-biz-account');
+    if (nb) {
+      nb.addEventListener('click', () => {
+        const email = S.user.email;
+        signOutLocal();
+        go('#/signup?type=pharmacy&email=' + encodeURIComponent(email));
+      });
+    }
     const cf = $('#convert-form');
     if (cf) {
       cf.addEventListener('submit', async (ev) => {

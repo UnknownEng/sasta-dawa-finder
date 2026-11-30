@@ -406,3 +406,66 @@ test('customer app + Personal account: no convert card', async () => {
   await settle(80);
   assert.equal(w.document.querySelector('#convert-form'), null);
 });
+
+test('website sign-in with two accounts on one email asks which one, then opens it', async () => {
+  const calls = [];
+  const w = await boot({
+    hash: '#/signin',
+    routes: {
+      login: (b) => {
+        calls.push(b);
+        if (!b.kind) return [200, { choose: [{ kind: 'personal', role: 'patient', roleName: 'Personal', name: 'Ali' }, { kind: 'business', role: 'pharmacy', roleName: 'Pharmacy', name: 'Ali Pharmacy' }] }];
+        return [200, { token: 'tok2', user: b.kind === 'business' ? pharmacyUser() : patientUser() }];
+      },
+    },
+  });
+  const f = w.document.querySelector('#signin-form');
+  f.querySelector('[name=email]').value = 'ali@example.com';
+  f.querySelector('[name=password]').value = 'pass-12345';
+  f.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await until(() => w.document.querySelectorAll('.choose-btn').length === 2, 'two choices');
+  click(w, w.document.querySelector('.choose-btn[data-kind="business"]'));
+  await until(() => w.document.querySelector('.dash-head'), 'dashboard');
+  assert.equal(calls[1].kind, 'business');
+  assert.equal(JSON.parse(w.localStorage.getItem('sd_user')).role, 'pharmacy');
+});
+
+test('pharmacies app sign-in sends app=business (the server picks the pharmacy account)', async () => {
+  let sent = null;
+  const w = await boot({ hash: '#/signin', native: nativeStub('business'), routes: { login: (b) => { sent = b; return [200, { token: 't', user: pharmacyUser() }]; } } });
+  const f = w.document.querySelector('#signin-form');
+  f.querySelector('[name=email]').value = 'ali@example.com';
+  f.querySelector('[name=password]').value = 'pass-12345';
+  f.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await until(() => sent, 'login call');
+  assert.equal(sent.app, 'business');
+});
+
+test('forgot password: email → code + new password → signed in', async () => {
+  const seen = {};
+  const w = await boot({
+    hash: '#/signin',
+    routes: {
+      forgot: (b) => { seen.forgot = b; return [200, { ok: true, message: 'If this email has an account, we sent it a 6-digit code. It works for 10 minutes.' }]; },
+      'reset-password': (b) => { seen.reset = b; return [200, { ok: true, token: 'tok3', user: patientUser() }]; },
+    },
+  });
+  assert.ok(w.document.querySelector('#forgot-link'), 'link on the sign-in form');
+  w.location.hash = '#/forgot';
+  await until(() => w.document.querySelector('#forgot-form'), 'forgot page');
+  const f1 = w.document.querySelector('#forgot-form');
+  f1.querySelector('[name=email]').value = 'ali@example.com';
+  f1.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await until(() => !w.document.querySelector('#reset-form').hidden, 'code step');
+  assert.equal(seen.forgot.email, 'ali@example.com');
+  const f2 = w.document.querySelector('#reset-form');
+  f2.querySelector('[name=code]').value = '12345';
+  f2.querySelector('[name=password]').value = 'new-pass-999';
+  f2.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await settle(40);
+  assert.equal(seen.reset, undefined, 'a 5-digit code is refused before calling the server');
+  f2.querySelector('[name=code]').value = '123456';
+  f2.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await until(() => w.document.querySelector('.dash-head'), 'signed in');
+  assert.deepEqual(seen.reset, { email: 'ali@example.com', code: '123456', password: 'new-pass-999' });
+});

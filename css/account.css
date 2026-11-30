@@ -345,3 +345,10 @@ label.check { min-block-size: 44px; align-items: center; }
 .branch-back { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 14px; }
 .branch-back-btn { min-block-size: 52px; font-size: 18px; }
 .branch-sec-title { margin: 0; font-size: 21px; }
+
+/* "Which account?" and forgot password */
+.choose-list { display: grid; gap: 12px; margin-block: 16px 8px; }
+.choose-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-block-size: 72px; padding: 12px 18px; text-align: start; font-size: 19px; }
+.choose-btn span { font-size: 16px; font-weight: 400; opacity: .9; }
+.forgot-link { display: inline-flex; align-items: center; min-block-size: 44px; font-size: 17px; }
+.code-input { font-size: 26px; letter-spacing: 8px; font-family: var(--font-mono); max-inline-size: 240px; }
