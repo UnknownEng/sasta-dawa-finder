@@ -40,3 +40,4 @@ vendor/
 
 # Business app web files (scripts/build_app.js)
 www-business/
+sim-report-*.json
