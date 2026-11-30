@@ -182,3 +182,23 @@ test('honeypot is hidden without an off-screen offset (no sideways scroll in Urd
   const native = fs.readFileSync(path.join(root, 'js', 'native.js'), 'utf8');
   assert.doesNotMatch(native, /-9999px/);
 });
+
+// Found by the 100,000-person simulation (real data, not the fixture): how ordinary people misspell.
+test('real data: misspelled brand nicknames, swapped letters, Urdu without vowels, popular sound-alike', () => {
+  const real = SDSearch.createEngine(SDData.expand(JSON.parse(fs.readFileSync(path.join(root, 'data', 'medicines.json'), 'utf8'))));
+  const generic = (q) => {
+    const r = real.resolve(q, { limit: 5 });
+    return { kind: r.kind, query: r.query, names: r.results.map((x) => (x.med.brand || x.med.name || '').toLowerCase()), generics: r.results.map((x) => String(x.med.generic || '').toLowerCase()) };
+  };
+  assert.match(generic('motilum').generics.join(), /domperidone/, 'nickname "motilium" with a letter missing');
+  assert.match(generic('mootilium').generics.join(), /domperidone/, 'not Moxilium');
+  assert.match(generic('zyrteec').generics.join(), /cetirizine/);
+  assert.equal(generic('panaodl').query, 'panadol', 'two letters swapped = one mistake');
+  assert.ok(generic('آگمینٹن').names.some((n) => n.startsWith('augmentin')), 'Urdu Augmentin');
+  assert.ok(generic('فلیجل').names.some((n) => n.startsWith('flagyl')), 'Urdu Flagyl (ج = g)');
+  const c = real.resolve('calpl', { limit: 5 });
+  assert.equal(c.query, 'calpol', 'the popular sound-alike wins over a rare prefix');
+  assert.deepEqual(c.suggestions, ['calplex']);
+  assert.equal(real.resolve('calplex', { limit: 2 }).kind, 'exact', 'the full rare name still opens itself');
+  assert.equal(real.resolve('panad', { limit: 2 }).kind, 'exact', 'normal prefixes unchanged');
+});

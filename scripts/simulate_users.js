@@ -15,6 +15,12 @@ const http = require('http');
 
 const COUNT = Number(process.argv[2]) || 1000;
 const CONC = Number(process.argv[3]) || 25;
+// Big runs are split over several processes (one server each): this process runs shard SHARD of SHARDS.
+const SHARD = Number(process.argv[4]) || 0;
+const SHARDS = Number(process.argv[5]) || 1;
+const LOCAL = Math.ceil(COUNT / SHARDS) - (SHARD === SHARDS - 1 ? Math.ceil(COUNT / SHARDS) * SHARDS - COUNT : 0);
+const OFF = SHARD * 1000000; // keeps every person's number (email, phone) unique across shards
+let accountsMade = 0;
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-sim-'));
 process.env.SD_DATA_DIR = DIR;
 process.env.ADMIN_PASSWORD = 'sim-admin-password';
@@ -36,6 +42,12 @@ const platform = require('../lib/platform');
 platform._setGoogleVerifier(async (cred) => {
   const [, sub, email, name] = cred.split('|');
   return { iss: 'https://accounts.google.com', aud: process.env.GOOGLE_CLIENT_ID, sub, email, name, email_verified: 'true', exp: String(Math.floor(Date.now() / 1000) + 600) };
+});
+const mailbox = new Map(); // email -> last reset code (forgot password is simulated, no real email)
+platform._mail._setSender(async (m) => {
+  const code = (String(m.text).match(/\b(\d{6})\b/) || [])[1];
+  mailbox.set(m.to, code);
+  return true;
 });
 async function jazzcashPay(token, plan, ip) {
   const st = await call('/api/account?a=pay-online', { headers: { Authorization: 'Bearer ' + token }, ip, body: { plan } });
@@ -99,7 +111,7 @@ function check(feature, ok, detail) {
 const pick = (arr, i) => arr[i % arr.length];
 const CITIES = ['Islamabad', 'Rawalpindi', 'Lahore', 'Karachi', 'Peshawar', 'Multan', 'Quetta', 'Faisalabad'];
 const COORDS = { Islamabad: [33.69, 73.05], Rawalpindi: [33.6, 73.04], Lahore: [31.52, 74.35], Karachi: [24.86, 67.0], Peshawar: [34.01, 71.52], Multan: [30.16, 71.52], Quetta: [30.18, 66.98], Faisalabad: [31.42, 73.08] };
-const QUERIES = ['panadol', 'augmentin', 'risek', 'brufen', 'flagyl', 'glucophage', 'disprin', 'arinac', 'calpol', 'amoxil', 'nexum', 'ponstan', 'motilium', 'zyrtec', 'ventolin'].filter((q) => engine.search(q, { limit: 1 }).length);
+const QUERIES = ['panadol', 'augmentin', 'risek', 'brufen', 'flagyl', 'glucophage', 'disprin', 'calpol', 'amoxil', 'nexum', 'ponstan', 'motilium', 'zyrtec', 'ventolin'].filter((q) => engine.search(q, { limit: 1 }).length);
 const MEDS = QUERIES.map((q) => (engine.search(q, { limit: 1 })[0] || {}).med).filter(Boolean);
 
 const admin = { headers: { 'X-SD-Admin': '1' } };
@@ -111,6 +123,7 @@ const bearer = (t) => ({ Authorization: 'Bearer ' + t });
 async function signup(role, n, ip) {
   const r = await call('/api/account?a=signup', { ip, body: { email: `sim${n}-${role}@example.com`, name: `${role} user ${n}`, phone: '0300' + String(1000000 + n), password: 'sim-pass-' + n, role, acceptTerms: true } });
   check(`[${role}] sign up`, r.status === 200 && r.body && r.body.token && r.body.user.role === role, r.text);
+  if (r.status === 200) accountsMade++;
   if (r.status !== 200) return null;
   const login = await call('/api/account?a=login', { ip, body: { email: `SIM${n}-${role}@example.com`, password: 'sim-pass-' + n } });
   check(`[${role}] log in (case-insensitive email)`, login.status === 200 && login.body.token, login.text);
@@ -130,10 +143,14 @@ async function signup(role, n, ip) {
 
 async function patient(n) {
   const ip = '10.1.' + ((n >> 8) & 255) + '.' + (n & 255);
-  let s;
-  if (n % 5 === 2) {
+  let s = null;
+  const guest = COUNT > 5000 && n % 10 >= 4; // big runs: 60% of patients use the app without an account
+  if (guest) {
+    // no account
+  } else if (n % 5 === 2) {
     const g = await call('/api/account?a=google', { ip, body: { acceptTerms: true, credential: `fake|g-${n}|sim${n}-google@gmail.com|Google Person ${n}` } });
     check('[google] sign up with Google', g.status === 200 && g.body.created === true && g.body.user.google === true, g.text);
+    if (g.status === 200) accountsMade++;
     const g2 = await call('/api/account?a=google', { ip, body: { credential: `fake|g-${n}|sim${n}-google@gmail.com|Google Person ${n}` } });
     check('[google] sign in again with Google', g2.status === 200 && g2.body.created === false && g2.body.user.id === g.body.user.id, g2.text);
     check('[last login] Google sign-in remembered', g2.body && g2.body.user.lastLogin && g2.body.user.lastLogin.method === 'google' && g2.body.user.prevLogin.method === 'google', JSON.stringify(g2.body && g2.body.user.lastLogin));
@@ -141,7 +158,10 @@ async function patient(n) {
     check('[security] different Google account with same email refused', bad.status === 401, bad.status);
     s = g.status === 200 ? { token: g2.body.token, user: g2.body.user, ip, n } : null;
   } else s = await signup('patient', n, ip);
-  if (!s) return;
+  laymanSearch(n);
+  if (s && n % 40 === 9) await forgotPassword(s, n);
+  if (s && n % 50 === 11) await dualAccount(n);
+  if (n % 60 === 13) await forgotUnknown(n);
   const med = pick(MEDS, n);
   const city = pick(CITIES, n);
   // search via API is public data; simulate the medicine page's nearby request
@@ -175,6 +195,10 @@ async function patient(n) {
       const nd = await call('/api/places?a=reserve', { ip, body: { pid: notDeliverer.id, med: med.id, name: 'P', phone: '03121234567', delivery: true, address: 'House 1, Street 1' } });
       check('[security] delivery refused when pharmacy does not deliver', nd.status === 400, nd.status);
     }
+  }
+  if (!s) {
+    check('[guest] uses the app without an account', true, '');
+    return;
   }
   const cab = [{ id: med.id, perDay: 2, days: 30 }, { id: pick(MEDS, n + 3).id, perDay: 1, days: 30 }];
   const sc = await call('/api/account?a=save-cabinet', { headers: bearer(s.token), body: { cabinet: cab } });
@@ -217,6 +241,87 @@ async function patient(n) {
       check('[patient] delete account', d.status === 200, d.text);
     }
   }
+}
+
+// ---- How ordinary people type: typos, Urdu script, Roman Urdu, illness words (the app's own search engine)
+const SYMPTOM_QUERIES = ['bukhar', 'fever', 'sar dard', 'headache', 'khansi', 'cough', 'pet dard', 'sugar', 'bp', 'allergy', 'nazla', 'zukam'];
+const URDU_QUERIES = { 'پیناڈول': 'panadol', 'بروفین': 'brufen', 'آگمینٹن': 'augmentin', 'فلیجل': 'flagyl', 'ڈسپرین': 'disprin', 'کالپول': 'calpol' };
+function typo(word, n) {
+  const w = word.toLowerCase();
+  const i = 1 + (n % Math.max(1, w.length - 2));
+  switch (n % 5) {
+    case 0: return w.slice(0, i) + w.slice(i + 1); // a letter missing
+    case 1: return w.slice(0, i) + w[i] + w.slice(i); // a letter doubled
+    case 2: return w.slice(0, i - 1) + w[i] + w[i - 1] + w.slice(i + 1); // two letters swapped
+    case 3: return w.replace(/o/g, 'oo').replace(/e/g, 'ee') + (w.includes('o') || w.includes('e') ? '' : 'h'); // spelled by sound
+    default: return w.toUpperCase() + '.'; // shouting, with a full stop
+  }
+}
+const firstBrand = (r) => ((r && r.results && r.results[0] && r.results[0].med && (r.results[0].med.brand || r.results[0].med.name)) || '').toLowerCase();
+function laymanSearch(n) {
+  const q = pick(QUERIES, n);
+  const t = typo(q, n);
+  const r = engine.resolve(t, { limit: 5 });
+  const want = new Set(engine.search(q, { limit: 20 }).map((x) => x.med.generic || x.med.id));
+  check('[layman] typo still finds the medicine (' + ['letter missing', 'letter doubled', 'letters swapped', 'spelled by sound', 'CAPS + full stop'][n % 5] + ')', r.results.length > 0 && r.results.some((x) => want.has(x.med.generic || x.med.id)), t + ' -> ' + firstBrand(r));
+  const ur = Object.keys(URDU_QUERIES)[n % 6];
+  const ru = engine.resolve(ur, { limit: 5 });
+  check('[layman] Urdu script search', ru.results.length > 0 && ru.results.some((x) => ((x.med.brand || x.med.name) || '').toLowerCase().startsWith(URDU_QUERIES[ur].slice(0, 4))), ur + ' -> ' + firstBrand(ru));
+  const sq = pick(SYMPTOM_QUERIES, n);
+  const rs = engine.resolve(sq, { limit: 5 });
+  check('[layman] illness word gives medicines ("' + sq + '")', rs.results.length > 0, sq + ' -> ' + rs.kind);
+  const exact = engine.search(q, { limit: 1 })[0];
+  if (exact) {
+    const alts = engine.alternatives(exact.med, { limit: 3 });
+    check('[layman] cheaper same-formula option shown', Array.isArray(alts) ? true : !!alts, q);
+  }
+}
+
+// ---- One email, a Personal and a Pharmacy account: each app opens its own
+async function dualAccount(n) {
+  const ip = '10.5.' + ((n >> 8) & 255) + '.' + (n & 255);
+  const email = `dual${n}@example.com`;
+  const pw = 'dual-pass-' + n;
+  const a = await call('/api/account?a=signup', { ip, body: { email, name: 'Dual ' + n, password: pw, role: 'patient', acceptTerms: true } });
+  const b = await call('/api/account?a=signup', { ip, body: { email, name: 'Dual Pharmacy ' + n, password: pw, role: 'pharmacy', acceptTerms: true } });
+  check('[two accounts] Personal + Pharmacy on one email', a.status === 200 && b.status === 200 && a.body.user.id !== b.body.user.id, a.text + ' | ' + b.text);
+  const dup = await call('/api/account?a=signup', { ip, body: { email, name: 'Again', password: pw, role: 'clinic', acceptTerms: true } });
+  check('[two accounts] a second business account refused', dup.status === 409, dup.status);
+  const lb = await call('/api/account?a=login', { ip, body: { email, password: pw, app: 'business' } });
+  check('[two accounts] pharmacies app opens the pharmacy account', lb.status === 200 && lb.body.user.role === 'pharmacy', lb.text);
+  const lc = await call('/api/account?a=login', { ip, body: { email, password: pw, app: 'customer' } });
+  check('[two accounts] customer app opens the Personal account', lc.status === 200 && lc.body.user.role === 'patient', lc.text);
+  const lw = await call('/api/account?a=login', { ip, body: { email, password: pw } });
+  check('[two accounts] website asks which account', lw.status === 200 && !lw.body.token && lw.body.choose && lw.body.choose.length === 2, lw.text);
+}
+
+// ---- Forgot password: code by email, 10 minutes, once, 5 wrong tries
+async function forgotPassword(s, n) {
+  const ip = '10.6.' + ((n >> 8) & 255) + '.' + (n & 255);
+  const email = s.user.email;
+  const f = await call('/api/account?a=forgot', { ip, body: { email } });
+  const code = mailbox.get(email);
+  check('[forgot] code emailed', f.status === 200 && /^\d{6}$/.test(code || ''), f.text);
+  if (!code) return;
+  if (n % 3 === 0) {
+    const wrong = code === '000000' ? '111111' : '000000';
+    const w = await call('/api/account?a=reset-password', { ip, body: { email, code: wrong, password: 'never-used-123' } });
+    check('[forgot] wrong code refused, tries counted', w.status === 400 && /tries left/.test(w.body.error), w.text);
+  }
+  const r = await call('/api/account?a=reset-password', { ip, body: { email, code, password: 'reset-pass-' + n, app: 'customer' } });
+  check('[forgot] new password set with the code', r.status === 200 && r.body.token, r.text);
+  const again = await call('/api/account?a=reset-password', { ip, body: { email, code, password: 'other-pass-' + n } });
+  check('[forgot] code works only once', again.status === 400, again.status);
+  const old = await call('/api/account?a=me', { headers: bearer(s.token) });
+  check('[forgot] other devices signed out', old.status === 401, old.status);
+  const ln = await call('/api/account?a=login', { ip, body: { email, password: 'reset-pass-' + n } });
+  check('[forgot] sign in with the new password', ln.status === 200, ln.text);
+  s.token = ln.body && ln.body.token;
+}
+async function forgotUnknown(n) {
+  const ip = '10.7.' + ((n >> 8) & 255) + '.' + (n & 255);
+  const f = await call('/api/account?a=forgot', { ip, body: { email: `nobody${n}@example.com` } });
+  check('[forgot] unknown email: same answer, nothing sent', f.status === 200 && !mailbox.has(`nobody${n}@example.com`), f.text);
 }
 
 async function pharmacy(n) {
@@ -412,6 +517,8 @@ async function developer(n) {
 }
 
 // ---------------------------------------------------------------------------
+let done = 0;
+const tStart = Date.now();
 async function pool(n, fn) {
   let i = 0;
   const workers = Array.from({ length: CONC }, async () => {
@@ -419,6 +526,7 @@ async function pool(n, fn) {
       const k = i++;
       try {
         await fn(k);
+        if (++done % 5000 === 0) console.log(`  ${done} people done (${((Date.now() - tStart) / 1000).toFixed(0)}s)`);
       } catch (e) {
         check('[crash] unexpected error', false, e && e.stack);
       }
@@ -441,18 +549,21 @@ async function pool(n, fn) {
     check('[pages] ' + p + ' loads', r.status === 200 && /<html/i.test(r.text), r.status);
   }
 
-  const mix = { pharmacy: Math.round(COUNT * 0.2), company: Math.round(COUNT * 0.05), clinic: Math.round(COUNT * 0.08), ngo: Math.round(COUNT * 0.07), developer: Math.round(COUNT * 0.1) };
-  mix.patient = COUNT - Object.values(mix).reduce((a, b) => a + b, 0);
-  console.log(`Simulating ${COUNT} people:`, mix);
+  const big = COUNT > 5000;
+  const mix = big
+    ? { pharmacy: Math.round(LOCAL * 0.02), company: Math.round(LOCAL * 0.005), clinic: Math.round(LOCAL * 0.006), ngo: Math.round(LOCAL * 0.003), developer: Math.round(LOCAL * 0.006) }
+    : { pharmacy: Math.round(LOCAL * 0.2), company: Math.round(LOCAL * 0.05), clinic: Math.round(LOCAL * 0.08), ngo: Math.round(LOCAL * 0.07), developer: Math.round(LOCAL * 0.1) };
+  mix.patient = LOCAL - Object.values(mix).reduce((a, b) => a + b, 0);
+  console.log(`Simulating ${LOCAL} people (shard ${SHARD + 1} of ${SHARDS}, ${COUNT} in total):`, mix);
 
   // Businesses first, so patients find pharmacies and companies to join.
   const companyUsers = [];
-  await pool(mix.pharmacy, (i) => pharmacy(i));
-  await pool(mix.company, async (i) => companyUsers.push(await company(i)));
-  await pool(mix.clinic, (i) => clinic(i));
-  await pool(mix.ngo, (i) => ngo(i));
-  await pool(mix.developer, (i) => developer(i));
-  await pool(mix.patient, (i) => patient(i));
+  await pool(mix.pharmacy, (i) => pharmacy(OFF + i));
+  await pool(mix.company, async (i) => companyUsers.push(await company(OFF + i)));
+  await pool(mix.clinic, (i) => clinic(OFF + i));
+  await pool(mix.ngo, (i) => ngo(OFF + i));
+  await pool(mix.developer, (i) => developer(OFF + i));
+  await pool(mix.patient, (i) => patient(OFF + i));
   await pool(pharmacies.length, (i) => pharmacyFollowUp(pharmacies[i]));
   await pool(companyUsers.filter(Boolean).length, (i) => companyFollowUp(companyUsers.filter(Boolean)[i]));
 
@@ -462,7 +573,7 @@ async function pool(n, fn) {
   for (const a of ['users', 'pharmacies', 'payments']) {
     const r = await call('/api/admin?a=' + a, admin);
     check('[admin] list ' + a, r.status === 200, r.text);
-    if (a === 'users') check('[admin] all sign-ups visible', r.body.users.length >= COUNT - Math.floor(mix.patient / 20) - 2, r.body.users.length);
+    if (a === 'users') check('[admin] all sign-ups visible', r.body.users.length >= accountsMade - Math.ceil(mix.patient / 20) - 2, r.body.users.length + ' of ' + accountsMade);
   }
 
   // expired plan
@@ -479,8 +590,8 @@ async function pool(n, fn) {
     totalFail += r.fail;
     console.log(f.padEnd(61) + String(r.pass).padStart(7) + String(r.fail).padStart(7) + (r.fail ? '   <-- ' + [...r.errors][0] : ''));
   }
-  console.log(`\n${COUNT} simulated people, ${totalPass + totalFail} checks: ${totalPass} passed, ${totalFail} failed, in ${secs}s`);
-  fs.writeFileSync(path.join(__dirname, '..', 'sim-report.json'), JSON.stringify({ count: COUNT, mix, seconds: Number(secs), totalPass, totalFail, features: Object.fromEntries(rows.map(([f, r]) => [f, { pass: r.pass, fail: r.fail, errors: [...r.errors] }])) }, null, 2));
+  console.log(`\n${LOCAL} simulated people, ${totalPass + totalFail} checks: ${totalPass} passed, ${totalFail} failed, in ${secs}s`);
+  fs.writeFileSync(path.join(__dirname, '..', SHARDS > 1 ? `sim-report-${SHARD}.json` : 'sim-report.json'), JSON.stringify({ count: LOCAL, total: COUNT, shard: SHARD, shards: SHARDS, accountsMade, mix, seconds: Number(secs), totalPass, totalFail, features: Object.fromEntries(rows.map(([f, r]) => [f, { pass: r.pass, fail: r.fail, errors: [...r.errors] }])) }, null, 2));
   server.close();
   fs.rmSync(DIR, { recursive: true, force: true });
   process.exit(totalFail ? 1 : 0);

@@ -75,7 +75,7 @@
     if (!s) return '';
     s = s.replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/ch/g, 'k').replace(/kh/g, 'k').replace(/gh/g, 'g')
       .replace(/sh/g, 's').replace(/zh/g, 's').replace(/q/g, 'k').replace(/c/g, 'k').replace(/x/g, 'ks')
-      .replace(/z/g, 's').replace(/w/g, 'v').replace(/y/g, 'i').replace(/h/g, '');
+      .replace(/z/g, 's').replace(/w/g, 'v').replace(/y/g, 'i').replace(/j/g, 'g').replace(/h/g, '');
     if (!s) return '';
     const lead = /[aeiou]/.test(s[0]) ? '_' : '';
     return (lead + s.replace(/[aeiou]/g, '')).replace(/(.)\1+/g, '$1');
@@ -154,6 +154,8 @@
   function editDistance(a, b, max) {
     if (a === b) return 0;
     if (Math.abs(a.length - b.length) > max) return max + 1;
+    // Levenshtein plus "two neighbouring letters swapped" = 1 (optimal string alignment)
+    let prev2 = null;
     let prev = new Array(b.length + 1);
     for (let j = 0; j <= b.length; j++) prev[j] = j;
     for (let i = 1; i <= a.length; i++) {
@@ -162,9 +164,11 @@
       for (let j = 1; j <= b.length; j++) {
         const cost = a[i - 1] === b[j - 1] ? 0 : 1;
         cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], prev2[j - 2] + 1);
         if (cur[j] < rowMin) rowMin = cur[j];
       }
       if (rowMin > max) return max + 1;
+      prev2 = prev;
       prev = cur;
     }
     return prev[b.length];
@@ -212,6 +216,7 @@
     let genericIndex = null;
     let nameKeys = null;
     let genericKeys = null;
+    let aliasKeys = [];
     function ensureIndex() {
       if (hay) return;
       hay = items.map((m) => ({
@@ -254,6 +259,7 @@
     });
     nameKeys = [...nameIndex.keys()];
     genericKeys = [...genericIndex.keys()];
+    aliasKeys = [...alias.keys()].filter((k) => !k.includes(' ') && k.length >= 4 && !/\d/.test(k));
     }
 
     function expandToken(t) {
@@ -348,6 +354,7 @@
       };
       nameIndex.forEach((list, k) => add(k, 'brand', list));
       genericIndex.forEach((list, k) => add(k, 'generic', list));
+      aliasKeys.forEach((k) => add(k, 'alias', genericIndex.get(alias.get(k).split(' ')[0]) || []));
     }
     const rankOf = (term) => (termRank && termRank.get(term)) || { pop: 0, n: 0 };
 
@@ -379,6 +386,7 @@
         };
         scan(nameKeys);
         scan(genericKeys);
+        scan(aliasKeys);
       }
       // 2. sound: same consonant skeleton (and, for longer words, one consonant off)
       const pk = phoneticKey(q);
@@ -393,7 +401,7 @@
       }
       // sounding alike is not enough when the spelling is far off ("zzqqxx" is not "skymox")
       const far = Math.max(2, Math.floor(q.length / 3));
-      return [...found.values()].filter((c) => c.d <= far + (c.sound === 1 ? 1 : 0)).sort((a, b) => {
+      return [...found.values()].filter((c) => c.d <= far + (c.sound === 1 ? 1 : 0) + (fromUrdu && c.sound === 2 ? 2 : 0)).sort((a, b) => {
         // Urdu script has no short vowels: rank by sound first, then popularity
         if (fromUrdu) return (b.sound - a.sound) || (rankOf(b.term).pop - rankOf(a.term).pop) || a.d - b.d || rankOf(b.term).n - rankOf(a.term).n;
         return a.d - b.d || (b.sound - a.sound) || (rankOf(b.term).pop - rankOf(a.term).pop) || rankOf(b.term).n - rankOf(a.term).n || a.term.length - b.term.length;
@@ -433,7 +441,19 @@
       const sym = findSymptom(query);
       const nq = normalize(query);
       const preferSymptom = sym && sym.whole && !direct.some((x) => normalize(x.med.name) === nq);
-      if (direct.length && !preferSymptom) return { kind: 'exact', query: String(query), results: direct, suggestions: [] };
+      if (direct.length && !preferSymptom) {
+        // "calpl" starts Calplex, but people mean the well-known Calpol: a popular brand that sounds the
+        // same and is one letter off wins over a match that is only the first letters of a rare name.
+        const word = nq.split(' ').length === 1 ? nq : '';
+        const wordHit = (m) => [m.name, m.generic].some((x) => normalize(x || '').split(' ').includes(word));
+        if (word.length >= 4 && !direct.some((x) => x.med.popular || wordHit(x.med))) {
+          ensurePhonIndex();
+          const c = wordCandidates(word).find((x) => x.sound === 2 && x.d <= 1 && x.term !== word && rankOf(x.term).pop);
+          const r = c ? search(c.term, o) : [];
+          if (r.length) return { kind: 'typo', query: c.term, results: r, suggestions: [normalize(direct[0].med.name).split(' ')[0]].filter((x) => x && x !== c.term) };
+        }
+        return { kind: 'exact', query: String(query), results: direct, suggestions: [] };
+      }
       const urdu = hasUrdu(query);
       const latin = urdu ? normalize(transliterateUrdu(query)) : normalize(query);
       if (urdu && latin) {
