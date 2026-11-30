@@ -329,3 +329,19 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 /* Big enough to tap for older users (44px target incl. the label row) */
 label.check input[type="checkbox"], .check input[type="checkbox"] { inline-size: 40px; block-size: 40px; margin: 2px; flex: none; }
 label.check { min-block-size: 44px; align-items: center; }
+
+/* Apps only: short header ("Sasta Dawa" + language), no long footer. */
+.native .acc-top .topnav { display: none !important; }
+.native.app-customer .app-mini-footer .biz-only { display: none; }
+
+/* Apps: branch menu of big buttons instead of 11 sideways tabs */
+.branch-menu { margin: 8px 0 16px; }
+.bm-main { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.bm-tile { display: flex; align-items: center; justify-content: center; text-align: center; min-block-size: 96px; padding: 12px; border: 2px solid var(--brand, #0A6B3C); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 19px; font-weight: 600; text-decoration: none; line-height: 1.25; }
+.bm-tile:active { background: var(--sunk); }
+.bm-more-h { margin: 22px 0 8px; font-weight: 700; font-size: 18px; }
+.bm-more { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bm-link { display: flex; align-items: center; min-block-size: 56px; padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 17px; text-decoration: none; }
+.branch-back { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 6px 0 14px; }
+.branch-back-btn { min-block-size: 52px; font-size: 18px; }
+.branch-sec-title { margin: 0; font-size: 21px; }

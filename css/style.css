@@ -866,3 +866,23 @@ body.as-open .toast { bottom: auto; top: 80px; }
 
 /* The medicine page already shows the "Before you switch" callout above; do not repeat it inside the list. */
 #view-medicine #alt-list .consult-note { display: none; }
+
+/* ==========================================================================
+   Apps only (html.native, set by js/native.js): simpler screens for older users.
+   The website keeps its full footer, categories and compare tools.
+   ========================================================================== */
+.app-mini-footer { display: none; }
+.native .app-mini-footer { display: block; margin: 0; font-size: 16px; line-height: 2.2; text-align: center; }
+.native .app-mini-footer a { color: inherit; }
+.native .footer-cols,
+.native .footer-note,
+.native #footer-source,
+.native .footer-copy,
+.native #cat-block,
+.native #data-stamp,
+.native .page-stamp,
+.native .cmp-btn,
+.native .compare-tray,
+.native.app-customer .nearby-foot { display: none !important; }
+.native .footer { padding-block: 20px; margin-block-start: 24px; }
+.native.app-customer .app-mini-footer .biz-only { display: none; }

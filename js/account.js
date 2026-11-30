@@ -93,6 +93,21 @@
     'Skip to content': 'مواد پر جائیں',
     Account: 'اکاؤنٹ',
     'Search medicines': 'دوائیں تلاش کریں',
+    'Reservations': 'ریزرویشنز',
+    'Stock & prices': 'اسٹاک اور قیمتیں',
+    'Refill customers': 'باقاعدہ گاہک',
+    'Bulk upload': 'ایک ساتھ اپ لوڈ',
+    'Request alerts': 'دواؤں کی مانگ',
+    'Monthly report': 'ماہانہ رپورٹ',
+    'Competitor prices': 'دوسری فارمیسیوں کی قیمتیں',
+    'Staff discount': 'اسٹاف ڈسکاؤنٹ',
+    'QR sticker': 'کیو آر اسٹیکر',
+    'Edit details': 'تفصیل بدلیں',
+    'More': 'مزید',
+    'Menu': 'مینو',
+    'Views & calls': 'وزٹس اور کالز',
+    'Branch sections': 'برانچ کے حصے',
+    'Help on WhatsApp: +92 339 3202419': 'واٹس ایپ پر مدد: 923393202419+',
     'For business': 'کاروبار کے لیے',
     'Loading…': 'لوڈ ہو رہا ہے…',
     Help: 'مدد',
@@ -1414,7 +1429,9 @@
       const list = await myPharmacies();
       const p = list.find((x) => x.id === pid);
       if (!p) throw new Error('Pharmacy not found.');
-      const sub = rest[1] || 'dashboard';
+      // In the apps a branch opens on a simple menu of big buttons (the website keeps the tab strip).
+      const simple = IN_APP || appContext() === 'business';
+      const sub = rest[1] || (simple ? 'menu' : 'dashboard');
       const subs = [
         ['dashboard', 'Dashboard'],
         ['stock', 'Stock & prices'],
@@ -1434,12 +1451,31 @@
           <div class="item-top"><h2 style="margin:4px 0;font-size:20px;overflow-wrap:anywhere">${esc(p.name)}</h2><div class="badges">${verifiedBadge(p)}</div></div>
           <p class="item-meta" style="margin:0">${esc([p.address, p.area, p.city].filter(Boolean).join(', '))}</p>
         </div>
-        <nav class="tabs sub no-print" aria-label="Branch sections">${subs.map((s) => `<a href="#/branch/${esc(p.id)}/${s[0]}"${s[0] === sub ? ' aria-current="page"' : ''}>${esc(s[1])}</a>`).join('')}</nav>
+        ${simple ? branchMenu(p, subs, sub) : `<nav class="tabs sub no-print" aria-label="Branch sections">${subs.map((s) => `<a href="#/branch/${esc(p.id)}/${s[0]}"${s[0] === sub ? ' aria-current="page"' : ''}>${esc(s[1])}</a>`).join('')}</nav>`}
         <div id="branch-view"></div>`;
       const bv = $('#branch-view', el);
       const fns = { dashboard: branchStats, stock: branchStock, bulk: branchBulk, alerts: branchAlerts, reservations: branchReservations, refills: branchRefills, report: branchReport, competitors: branchCompetitors, offer: branchOffer, qr: branchQr, edit: (v, x) => pharmacyForm(v, x) };
+      if (sub === 'menu') return;
       (fns[sub] || branchStats)(bv, p, rest.slice(2));
     });
+  }
+
+  /** Apps: the branch "home" is a menu of big buttons; inside a section, one big Back to the menu. */
+  const MAIN_SUBS = ['reservations', 'stock', 'refills', 'dashboard'];
+  const SUB_LABEL = { dashboard: 'Views & calls' };
+  function branchMenu(p, subs, sub) {
+    const href = (k) => `#/branch/${esc(p.id)}/${k}`;
+    if (sub !== 'menu') {
+      const cur = subs.find((x) => x[0] === sub) || subs[0];
+      return `<div class="branch-back no-print"><a class="btn btn-ghost branch-back-btn" href="#/branch/${esc(p.id)}">← ${esc(tr('Menu'))}</a><h3 class="branch-sec-title">${esc(tr(SUB_LABEL[cur[0]] || cur[1]))}</h3></div>`;
+    }
+    const main = subs.filter((x) => MAIN_SUBS.includes(x[0])).sort((a, b) => MAIN_SUBS.indexOf(a[0]) - MAIN_SUBS.indexOf(b[0]));
+    const more = subs.filter((x) => !MAIN_SUBS.includes(x[0]));
+    return `<nav class="branch-menu no-print" aria-label="${esc(tr('Branch sections'))}">
+        <div class="bm-main">${main.map((x) => `<a class="bm-tile" href="${href(x[0])}">${esc(tr(SUB_LABEL[x[0]] || x[1]))}</a>`).join('')}</div>
+        <p class="bm-more-h">${esc(tr('More'))}</p>
+        <div class="bm-more">${more.map((x) => `<a class="bm-link" href="${href(x[0])}">${esc(tr(x[1]))}</a>`).join('')}</div>
+      </nav>`;
   }
 
   function pharmacyList(el) {
@@ -1453,7 +1489,7 @@
             <div class="item">
               <div class="item-top"><div><div class="item-title">${esc(p.name)}</div><div class="item-meta">${esc([p.address, p.area, p.city].filter(Boolean).join(', '))}</div></div><div class="badges">${verifiedBadge(p)}${p.featured ? '<span class="badge brand">Featured</span>' : ''}${p.delivery ? '<span class="badge brand">Delivery</span>' : ''}</div></div>
               <div class="item-meta">${esc(Object.keys(p.stock || {}).length)} medicines listed${p.hours ? ' · ' + esc(p.hours) : ''}</div>
-              <div class="actions"><a class="btn btn-primary sm" style="min-height:44px" href="#/branch/${esc(p.id)}/dashboard">Open</a><a class="btn btn-ghost sm" style="min-height:44px" href="#/branch/${esc(p.id)}/stock">Stock & prices</a><a class="btn btn-ghost sm" style="min-height:44px" href="#/branch/${esc(p.id)}/edit">Edit</a></div>
+              <div class="actions"><a class="btn btn-primary sm" style="min-height:44px" href="#/branch/${esc(p.id)}${IN_APP || appContext() === 'business' ? '' : '/dashboard'}">Open</a><a class="btn btn-ghost sm" style="min-height:44px" href="#/branch/${esc(p.id)}/stock">Stock & prices</a><a class="btn btn-ghost sm" style="min-height:44px" href="#/branch/${esc(p.id)}/edit">Edit</a></div>
             </div>`).join('')}</div>` : '<p class="empty-note">Add your pharmacy so people nearby can find you, see what is in stock and contact you on WhatsApp.</p>'}
           ${list.length && !premium ? '<p class="small muted" style="margin-block-start:12px">More than one branch needs <a href="#/plan">Pharmacy Premium</a>.</p>' : ''}
         </div>

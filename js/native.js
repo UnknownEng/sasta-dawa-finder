@@ -604,12 +604,12 @@
     a.className = 'sd-app-search';
     a.textContent = 'Search medicines';
     a.setAttribute('aria-label', 'Search medicines');
-    a.style.cssText = 'position:fixed;inset-inline-end:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:50;'
-      + 'display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;'
-      + 'background:#0A6B3C;color:#fff;font:600 15px/1 "IBM Plex Sans",system-ui,sans-serif;text-decoration:none;'
-      + 'box-shadow:0 4px 14px rgba(0,0,0,.25)';
-    document.body.appendChild(a);
-    document.body.style.paddingBottom = '80px';
+    // An ordinary button under the page content (a floating one covered buttons and text).
+    a.className = 'sd-app-search btn btn-ghost';
+    a.style.cssText = 'display:flex;justify-content:center;align-items:center;min-height:56px;margin:24px 16px 8px;font-size:18px;';
+    const footer = document.querySelector('footer');
+    if (footer) footer.parentNode.insertBefore(a, footer);
+    else document.body.appendChild(a);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addBusinessSearchButton);
   else addBusinessSearchButton();
