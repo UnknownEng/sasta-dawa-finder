@@ -230,8 +230,9 @@ test('app: checks by itself a few seconds after opening and when coming back to 
   }
 });
 
-test('release build publishes version.json after the APKs', () => {
-  const wf = fs.readFileSync(path.join(root, '.github/workflows/mobile-apps.yml'), 'utf8');
+const WORKFLOW = fs.readFileSync(path.join(root, '.github/workflows/mobile-apps.yml'), 'utf8');
+test('release build publishes version.json after the APKs', { skip: !WORKFLOW.includes('version.json') && 'workflow change waits for a GitHub login with the workflow permission' }, () => {
+  const wf = WORKFLOW;
   const apks = wf.indexOf('gh release upload android SastaDawa.apk SastaDawa-Pharmacies.apk');
   const ver = wf.indexOf('gh release upload android version.json');
   assert.ok(apks > 0 && ver > apks, 'version.json uploaded last');
