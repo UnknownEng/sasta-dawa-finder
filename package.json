@@ -49,6 +49,7 @@
     "@capacitor/status-bar": "^8.0.4",
     "@tesseract.js-data/eng": "^1.0.0",
     "@vercel/blob": "2.8.2",
+    "@vercel/speed-insights": "^2.1.1",
     "tesseract.js": "^7.0.0"
   },
   "engines": {
