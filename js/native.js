@@ -251,7 +251,7 @@
 
   if (P.App && platform === 'android') {
     P.App.addListener('backButton', () => {
-      const openPanel = ['assistant', 'fb-modal'].map((id) => document.getElementById(id)).find((el) => el && !el.hidden);
+      const openPanel = ['sd-update', 'assistant', 'fb-modal'].map((id) => document.getElementById(id)).find((el) => el && !el.hidden);
       if (openPanel) {
         openPanel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return;
@@ -594,6 +594,172 @@
   };
 
   // ------------------------------------------------------------------------
+  // Updates (Android): the APKs come from the website, not a store, so the app itself asks
+  // when a newer build is out. SITE/api/places?a=app-version reports the newest build
+  // (written next to the APKs by each release build); the installed build is the APK's
+  // versionCode. "Update now" downloads the new APK in the browser; Android installs it
+  // over this one and keeps the account, saved medicines and settings.
+  // ------------------------------------------------------------------------
+  const UPDATE_KEY = 'sd_update';
+  const UPDATE_EVERY_MS = 6 * 3600 * 1000; // look at most every 6 hours (launch or coming back to the app)
+  const LATER_MS = 24 * 3600 * 1000; // "Later" asks again the next day
+  const UPDATE_TEXT = {
+    en: {
+      title: 'New version available',
+      body: (name) => `A newer version of ${name} is ready, with fixes and improvements. Your account and saved medicines stay as they are.`,
+      update: 'Update now',
+      later: 'Later',
+      stepsTitle: 'Downloading the update',
+      steps: 'When the download finishes, tap the downloaded file (or its notification), then tap Update. If your phone asks, allow installing from this source.',
+      close: 'Close',
+    },
+    ur: {
+      title: 'نیا ورژن دستیاب ہے',
+      body: (name) => `${name} کا نیا ورژن تیار ہے، جس میں بہتری اور درستیاں ہیں۔ آپ کا اکاؤنٹ اور محفوظ ادویات ویسے ہی رہیں گی۔`,
+      update: 'ابھی اپڈیٹ کریں',
+      later: 'بعد میں',
+      stepsTitle: 'اپڈیٹ ڈاؤن لوڈ ہو رہی ہے',
+      steps: 'ڈاؤن لوڈ مکمل ہونے پر ڈاؤن لوڈ کی گئی فائل (یا اس کے نوٹیفکیشن) پر ٹیپ کریں، پھر Update دبائیں۔ اگر فون پوچھے تو اس ذریعے سے انسٹال کرنے کی اجازت دیں۔',
+      close: 'بند کریں',
+    },
+  };
+  function updateState() {
+    try { return JSON.parse(localStorage.getItem(UPDATE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  function saveUpdateState(st) {
+    try { localStorage.setItem(UPDATE_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ }
+  }
+  /** This APK's build number (Android versionCode), 0 if unknown. */
+  async function installedBuild() {
+    if (!P.App || typeof P.App.getInfo !== 'function') return 0;
+    try {
+      const info = await P.App.getInfo();
+      return parseInt(info && info.build, 10) || 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+  function updateStyles() {
+    if (document.getElementById('sd-update-style')) return;
+    const s = document.createElement('style');
+    s.id = 'sd-update-style';
+    s.textContent = '.sd-update{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.5)}'
+      + '.sd-update[hidden]{display:none}'
+      + '.sd-update-card{width:100%;max-width:440px;background:var(--surface,#fff);color:var(--ink,#121614);border:1px solid var(--line,#DCD8CC);border-radius:12px;padding:22px;box-shadow:0 12px 32px rgba(0,0,0,.3)}'
+      + '.sd-update-card h2{margin:0 0 10px;font-size:22px;line-height:1.3}'
+      + '.sd-update-card p{margin:0 0 18px;font-size:18px;line-height:1.55}'
+      + '.sd-update-actions{display:flex;flex-direction:column;gap:10px}'
+      + '.sd-update-actions .btn{width:100%;min-height:54px;font-size:18px;justify-content:center}';
+    document.head.appendChild(s);
+  }
+  function showUpdate(latest, url) {
+    if (document.getElementById('sd-update')) return;
+    let lang = 'en';
+    try { lang = localStorage.getItem('sd_lang') === 'ur' ? 'ur' : 'en'; } catch (e) { /* default English */ }
+    const T = UPDATE_TEXT[lang];
+    const name = APP === 'business' ? (lang === 'ur' ? 'سستا دوا فار فارمیسیز' : 'Sasta Dawa for Pharmacies') : (lang === 'ur' ? 'سستا دوا' : 'Sasta Dawa');
+    updateStyles();
+    const box = document.createElement('div');
+    box.id = 'sd-update';
+    box.className = 'sd-update';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'sd-update-title');
+    box.setAttribute('lang', lang);
+    box.setAttribute('dir', lang === 'ur' ? 'rtl' : 'ltr');
+    const card = document.createElement('div');
+    card.className = 'sd-update-card';
+    const h = document.createElement('h2');
+    h.id = 'sd-update-title';
+    const p = document.createElement('p');
+    const actions = document.createElement('div');
+    actions.className = 'sd-update-actions';
+    const button = (label, cls, onClick) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn ' + cls;
+      b.textContent = label;
+      b.addEventListener('click', onClick);
+      actions.appendChild(b);
+      return b;
+    };
+    const close = () => {
+      box.remove();
+      document.removeEventListener('keydown', onKey, true);
+    };
+    const later = () => {
+      const st = updateState();
+      st.laterBuild = latest.build;
+      st.laterAt = Date.now();
+      saveUpdateState(st);
+      close();
+    };
+    function onKey(e) {
+      if (e.key === 'Escape') later();
+    }
+    function askView() {
+      h.textContent = T.title;
+      p.textContent = T.body(name);
+      actions.textContent = '';
+      button(T.update, 'btn-primary', () => {
+        openExternal(url);
+        stepsView();
+      }).focus();
+      button(T.later, 'btn-ghost', later);
+    }
+    function stepsView() {
+      h.textContent = T.stepsTitle;
+      p.textContent = T.steps;
+      actions.textContent = '';
+      button(T.close, 'btn-ghost', close).focus();
+    }
+    card.append(h, p, actions);
+    box.appendChild(card);
+    document.addEventListener('keydown', onKey, true); // Escape and the Android back button = Later
+    document.body.appendChild(box);
+    askView();
+  }
+  /**
+   * Asks the website for the newest build and offers it when it is newer than this one.
+   * Quiet on any problem (offline, website down, no build number): updating is never in the way.
+   * { force: true } skips the 6-hour wait and a "Later" from today.
+   */
+  async function checkForUpdate(opts) {
+    const force = !!(opts && opts.force);
+    if (platform !== 'android' || document.getElementById('sd-update')) return { checked: false };
+    if (navigator.onLine === false) return { checked: false };
+    const st = updateState();
+    const now = Date.now();
+    if (!force && st.checkedAt && now - st.checkedAt < UPDATE_EVERY_MS) return { checked: false };
+    const mine = await installedBuild();
+    if (!mine) return { checked: false };
+    let latest = null;
+    try {
+      const r = await fetch(apiUrl('api/places?a=app-version'), { cache: 'no-store' });
+      if (!r.ok) return { checked: false };
+      latest = await r.json();
+    } catch (e) {
+      return { checked: false };
+    }
+    st.checkedAt = now;
+    saveUpdateState(st);
+    const target = latest && latest.apps && latest.apps[APP];
+    const newest = Number(latest && latest.build) || 0;
+    if (!target || !/^https:\/\//.test(String(target.url || '')) || newest <= mine) return { checked: true, update: false, mine, newest };
+    if (!force && st.laterBuild === newest && now - (st.laterAt || 0) < LATER_MS) return { checked: true, update: true, snoozed: true, mine, newest };
+    showUpdate({ build: newest }, target.url);
+    return { checked: true, update: true, mine, newest };
+  }
+  function scheduleUpdateCheck() {
+    setTimeout(() => { checkForUpdate().catch(() => {}); }, 3000); // after the page has settled
+  }
+  if (platform === 'android') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scheduleUpdateCheck);
+    else scheduleUpdateCheck();
+    if (P.App && P.App.addListener) P.App.addListener('resume', scheduleUpdateCheck);
+  }
+
+  // ------------------------------------------------------------------------
   // Business app: a "Search medicines" button on the account screens
   // ------------------------------------------------------------------------
   function addBusinessSearchButton() {
@@ -629,6 +795,7 @@
     files,
     reminders,
     countUsage,
+    checkForUpdate,
     auth,
     voice,
   };
