@@ -46,10 +46,12 @@ test('app-version: newest build from the release, cached, open to the apps', asy
     assert.equal(r.body.version, '1.0.0');
     assert.equal(r.body.apps.customer.url, RELEASE + 'SastaDawa.apk');
     assert.equal(r.body.apps.business.url, RELEASE + 'SastaDawa-Pharmacies.apk');
-    assert.equal(r.headers['access-control-allow-origin'], 'https://localhost', 'the app (https://localhost) may read it');
+    assert.equal(r.headers['access-control-allow-origin'], '*', 'the app (https://localhost) may read it');
     assert.match(r.headers['cache-control'], /max-age=300/);
     r = await call('/api/places?a=app-version');
     assert.equal(r.body.build, 42);
+    // Vercel's CDN may hand the app a copy cached from a request without Origin: it must still be readable.
+    assert.equal(r.headers['access-control-allow-origin'], '*', 'a copy cached from a request without Origin works for the app too');
     assert.equal(fetched, 1, 'GitHub is asked once, then the answer is cached');
   });
 

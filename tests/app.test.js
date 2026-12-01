@@ -4,6 +4,15 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
+const os = require('os');
+// App builds go to their own temp folders (test files run in parallel), removed when the run ends.
+const TMP_BUILDS = [];
+function tmpBuildDir(name) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-build-'));
+  TMP_BUILDS.push(d);
+  return path.join(d, name);
+}
+process.on('exit', () => TMP_BUILDS.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 const { JSDOM } = require('jsdom');
 const { fixtureJson, root } = require('./helpers/fixture');
 
@@ -173,7 +182,7 @@ test('app: blocked notifications show a message and schedule nothing', async () 
 
 test('build_app bundles the site for the app without admin, service worker or SEO files', () => {
   const { build } = require('../scripts/build_app');
-  const out = build();
+  const out = build('customer', tmpBuildDir('www'));
   const list = [];
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : list.push(path.relative(out, path.join(dir, e.name)).split(path.sep).join('/'))));
   walk(out);
@@ -256,7 +265,7 @@ test('app: counts a real install once, then at most one active ping a day', asyn
 
 test('app: no web analytics inside the app; website reports one page view per screen', async () => {
   const { build } = require('../scripts/build_app');
-  const html = fs.readFileSync(path.join(build(), 'index.html'), 'utf8');
+  const html = fs.readFileSync(path.join(build('customer', tmpBuildDir('www')), 'index.html'), 'utf8');
   assert.doesNotMatch(html, /_vercel\/insights|data-sd-analytics/);
 
   const src = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

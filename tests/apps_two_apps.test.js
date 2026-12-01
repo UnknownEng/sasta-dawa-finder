@@ -4,6 +4,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+// App builds go to their own temp folders (test files run in parallel), removed when the run ends.
+const TMP_BUILDS = [];
+function tmpBuildDir(name) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-build-'));
+  TMP_BUILDS.push(d);
+  return path.join(d, name);
+}
+process.on('exit', () => TMP_BUILDS.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
 const { JSDOM } = require('jsdom');
 const { fixtureJson, root } = require('./helpers/fixture');
 
@@ -86,7 +95,7 @@ function bootNativeOnly({ url, app, pages }) {
 // ---------------------------------------------------------------------------
 test('build_app: customer www/ bundles the account page and legal pages that exist', () => {
   const { build } = require('../scripts/build_app');
-  const out = build('customer');
+  const out = build('customer', tmpBuildDir('www'));
   assert.equal(path.basename(out), 'www');
   for (const f of ['index.html', 'account.html', 'css/account.css', 'js/account.js', 'js/native.js']) assert.ok(fs.existsSync(path.join(out, f)), f);
   assert.ok(!fs.existsSync(path.join(out, 'search.html')), 'customer app has no search.html');
@@ -106,7 +115,7 @@ test('build_app: customer www/ bundles the account page and legal pages that exi
 
 test('build_app: business www-business/ starts at the account portal and has a search page', () => {
   const { build } = require('../scripts/build_app');
-  const out = build('business');
+  const out = build('business', tmpBuildDir('www-business'));
   assert.equal(path.basename(out), 'www-business');
   const index = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
   assert.match(index, /location\.replace\('account\.html'/);

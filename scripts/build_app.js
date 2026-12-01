@@ -99,10 +99,11 @@ function countFiles(dir) {
 /**
  * Build one app's web folder. Returns its absolute path.
  * @param {'customer'|'business'} [app]
+ * @param {string} [outDir] another folder to build into (tests build in parallel, each in its own folder)
  */
-function build(app) {
+function build(app, outDir) {
   const which = app === 'business' ? 'business' : 'customer';
-  const OUT = path.join(ROOT, APPS[which].out);
+  const OUT = outDir ? path.resolve(outDir) : path.join(ROOT, APPS[which].out);
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
   for (const f of FILES) fs.copyFileSync(path.join(ROOT, f), path.join(OUT, f));
