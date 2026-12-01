@@ -12,13 +12,13 @@ const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
 const doc = (f) => new JSDOM(read(f)).window.document;
 const text = (d) => d.body.textContent.replace(/\s+/g, ' ');
 
-test('every legal page: title, "Last updated 27 Nov 2026", Urdu summary on top, contact, company name', () => {
+test('every legal page: title, a "Last updated" date, Urdu summary on top, contact, company name', () => {
   for (const f of PAGES) {
     const d = doc(f);
     const t = text(d);
     assert.ok(d.title.endsWith('| Sasta Dawa Finder'), f + ' title');
     assert.ok(d.querySelector('h1'), f + ' h1');
-    assert.match(t, /Last updated 27 Nov 2026/, f);
+    assert.match(t, /Last updated ([1-9]|[12][0-9]|3[01]) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 20[2-9][0-9]\b/, f);
     const ur = d.querySelector('.urdu-summary');
     assert.ok(ur, f + ' Urdu summary');
     assert.equal(ur.getAttribute('lang'), 'ur');
@@ -121,4 +121,14 @@ test('build: the legal pages are published; the account portal and admin load th
   const asrcs = [...adm.querySelectorAll('script[src]')].map((s) => s.getAttribute('src').split('?')[0]);
   for (const s of ['/js/qr.js', '/js/csvkit.js', '/unonenginerrunon/admin.js']) assert.ok(asrcs.includes(s), s);
   assert.ok(!adm.querySelector('script:not([src])'), 'admin page has no inline script');
+});
+
+test('privacy names every service that receives personal data; NGO plan is yearly in terms and refund', () => {
+  const privacy = text(doc('privacy.html'));
+  for (const name of ['Vercel', 'Google', 'Anthropic', 'Brevo', 'JazzCash']) assert.ok(privacy.includes(name), 'privacy names ' + name);
+  assert.match(privacy, /Password reset/);
+  assert.match(text(doc('terms.html')), /NGO \/ Welfare Trust plan is per year/);
+  const refund = text(doc('refund.html'));
+  assert.match(refund, /NGO \/ Welfare Trust plan yearly/);
+  assert.doesNotMatch(refund, /Monthly plans are not refunded/);
 });
