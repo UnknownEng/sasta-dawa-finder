@@ -347,3 +347,40 @@ test('CSV import (pharmacies): header must match the template exactly; .xlsx is 
   card.sdLoad('name,address,area,city,phone,whatsapp,hours,lat,lng,owner_email\nAl-Shifa,Shop 4,G-9,Islamabad,0512345678,03001234567,9-11,33.69,73.03,owner@example.com\nBad,,G-9,Islamabad,,,,95,73,owner@example.com\n');
   assert.match(card.querySelector('.ad-rowerr').textContent, /Row 3: address is empty/);
 });
+
+// ---------------------------------------------------------------------------
+// Users tab with more accounts than it loads: the true total is shown and a full email is looked up
+// ---------------------------------------------------------------------------
+test('users: true total shown; a full email not in the loaded list is looked up on the server once', async () => {
+  const loaded = [{ id: 'u1', email: 'ali@example.com', name: 'Ali', role: 'patient', plan: 'free', createdAt: '2026-11-01' }];
+  const lookups = [];
+  const w = await boot({
+    routes: {
+      users: (b, u) => {
+        const email = u.searchParams.get('email');
+        if (!email) return [200, { users: loaded, total: 6057 }];
+        lookups.push(email);
+        if (email === 'far@example.com') return [200, { users: [{ id: 'u9', email: 'far@example.com', name: 'Far Away', role: 'pharmacy', plan: 'pharmacy_pro', createdAt: '2026-10-01' }], total: 6057, lookup: true }];
+        return [200, { users: [], total: 6057, lookup: true }];
+      },
+    },
+  });
+  const d = w.document;
+  tab(w, 'users');
+  await until(() => d.querySelector('#users-list [data-uid="u1"]'), 'loaded users');
+  assert.match(d.getElementById('users-count').textContent, /6,057 accounts in total/);
+  const search = d.getElementById('users-search');
+  search.value = 'far@example.com';
+  search.dispatchEvent(new w.Event('input'));
+  await until(() => d.querySelector('#users-list [data-uid="u9"]'), 'looked-up account shown');
+  assert.deepEqual(lookups, ['far@example.com']);
+  search.value = 'ali';
+  search.dispatchEvent(new w.Event('input'));
+  await settle(200);
+  assert.deepEqual(lookups, ['far@example.com'], 'part of a name is searched in the loaded list only');
+  search.value = 'nobody@example.com';
+  search.dispatchEvent(new w.Event('input'));
+  await until(() => /No account matches/.test(d.getElementById('users-list').textContent), 'no match message');
+  await settle(200);
+  assert.deepEqual(lookups, ['far@example.com', 'nobody@example.com'], 'asked once, no loop');
+});

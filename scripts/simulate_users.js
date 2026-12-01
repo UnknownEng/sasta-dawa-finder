@@ -65,7 +65,7 @@ function callForm(p, fields, ip) {
       res.resume();
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
     });
-    req.on('error', () => resolve({ status: 0, headers: {} }));
+    req.on('error', (e) => resolve({ status: 0, headers: {}, text: e.message }));
     req.write(data);
     req.end();
   });
@@ -74,11 +74,14 @@ function callForm(p, fields, ip) {
 // ---------------------------------------------------------------------------
 let port;
 let ipSeq = 0;
-function call(p, { method, body, headers, ip } = {}) {
+function call(p, opts = {}, tries = 0) {
+  return callOnce(p, opts, tries > 0).then((r) => (r.status === 0 && tries < 2 && /ECONNRESET|EPIPE|socket hang up/.test(r.text) ? call(p, opts, tries + 1) : r));
+}
+function callOnce(p, { method, body, headers, ip } = {}, fresh = false) {
   return new Promise((resolve) => {
     const data = body === undefined ? null : JSON.stringify(body);
     const req = http.request(
-      { port, path: p, method: method || (data ? 'POST' : 'GET'), headers: { 'X-Forwarded-For': ip || '10.9.9.9', ...(data ? { 'Content-Type': 'application/json' } : {}), ...(headers || {}) } },
+      { port, path: p, ...(fresh ? { agent: false } : {}), method: method || (data ? 'POST' : 'GET'), headers: { 'X-Forwarded-For': ip || '10.9.9.9', ...(data ? { 'Content-Type': 'application/json' } : {}), ...(headers || {}) } },
       (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
@@ -159,7 +162,7 @@ async function patient(n) {
     s = g.status === 200 ? { token: g2.body.token, user: g2.body.user, ip, n } : null;
   } else s = await signup('patient', n, ip);
   laymanSearch(n);
-  if (s && n % 40 === 9) await forgotPassword(s, n);
+  if (s && n % 40 === 1) await forgotPassword(s, n);
   if (s && n % 50 === 11) await dualAccount(n);
   if (n % 60 === 13) await forgotUnknown(n);
   const med = pick(MEDS, n);
@@ -214,7 +217,7 @@ async function patient(n) {
     const x = await call('/api/account?a=stats&id=' + pick(pharmacies, n).id, { headers: bearer(s.token) });
     check('[security] patient cannot open a pharmacy dashboard', x.status === 404, x.status);
   }
-  const tampered = await call('/api/account?a=me', { headers: bearer(s.token.slice(0, -3) + 'abc') });
+  const tampered = await call('/api/account?a=me', { headers: bearer(s.token.slice(0, -3) + (s.token.slice(-3) === 'abc' ? 'xyz' : 'abc')) });
   check('[security] tampered login token refused', tampered.status === 401, tampered.status);
   if (n % 6 === 1) {
     const ex = await call('/api/account?a=export', { headers: bearer(s.token), ip });
@@ -364,7 +367,7 @@ async function pharmacy(n) {
     const jc = await jazzcashPay(s.token, 'pharmacy_premium', ip);
     check('[jazzcash] pay online and get upgraded', jc.ok, jc.text);
     const me = await call('/api/account?a=me', { headers: bearer(s.token) });
-    premium = check('[jazzcash] plan active right after online payment', me.body.user.plan === 'pharmacy_premium' && me.body.user.trial === false, JSON.stringify(me.body.user));
+    premium = check('[jazzcash] plan active right after online payment', !!(me.body && me.body.user && me.body.user.plan === 'pharmacy_premium' && me.body.user.trial === false), me.text);
     if (premium) {
       const dl = await call('/api/account?a=save-pharmacy', { headers: bearer(s.token), body: { id: pid, name: `Sim Pharmacy ${n}`, address: `Shop ${n}, Main Market`, city, phone: '0300' + String(2000000 + n), whatsapp: '+92300' + String(2000000 + n), lat, lng, delivery: true } });
       check('[premium] switch on home delivery', dl.status === 200 && dl.body.pharmacy.delivery === true, dl.text);
@@ -441,11 +444,11 @@ async function clinic(n) {
   const ev = await call('/api/places?a=event', { ip, body: { type: 'widget', clinic: s.user.id } });
   check('[clinic] widget searches counted', ev.status === 200, ev.text);
   check('[clinic] partner pharmacies in widget', Array.isArray(w.body.partners) && w.body.partners.length > 0 && w.body.partners.every((x) => x.verified), JSON.stringify(w.body.partners && w.body.partners[0]));
-  const sv = await call('/api/places?a=event', { ip, body: { type: 'saved', clinic: s.user.id, amount: 100 + n } });
+  const sv = await call('/api/places?a=event', { ip, body: { type: 'saved', clinic: s.user.id, amount: 100 + (n % 1000) } });
   check('[clinic] cheaper option shown is counted', sv.status === 200, sv.text);
   const st = await call('/api/account?a=stats', { headers: bearer(s.token) });
   check('[clinic] widget stats', st.status === 200 && st.body.totals.widget >= 1, st.text);
-  check('[clinic] possible savings stats', st.body.totals.saved === 100 + n && st.body.totals.savedCount === 1, JSON.stringify(st.body.totals));
+  check('[clinic] possible savings stats', st.body.totals.saved === 100 + (n % 1000) && st.body.totals.savedCount === 1, JSON.stringify(st.body.totals));
 }
 
 async function ngo(n) {
@@ -573,7 +576,17 @@ async function pool(n, fn) {
   for (const a of ['users', 'pharmacies', 'payments']) {
     const r = await call('/api/admin?a=' + a, admin);
     check('[admin] list ' + a, r.status === 200, r.text);
-    if (a === 'users') check('[admin] all sign-ups visible', r.body.users.length >= accountsMade - Math.ceil(mix.patient / 20) - 2, r.body.users.length + ' of ' + accountsMade);
+    if (a === 'users') {
+      check('[admin] all sign-ups counted', r.body.total >= accountsMade - Math.ceil(mix.patient / 20) - 2, r.body.total + ' of ' + accountsMade);
+      // the last patient who made a password account and kept it (not a guest, not Google, not deleted)
+      let k = OFF + mix.patient - 1;
+      while (k > OFF && !((COUNT <= 5000 || k % 10 < 4) && k % 5 !== 2 && k % 20 !== 0)) k--;
+      const last = `sim${k}-patient@example.com`;
+      {
+        const f = await call('/api/admin?a=users&email=' + encodeURIComponent(last), admin);
+        check('[admin] any account found by email', f.status === 200 && f.body.users.length >= 1 && f.body.users[0].email === last, f.text.slice(0, 200));
+      }
+    }
   }
 
   // expired plan

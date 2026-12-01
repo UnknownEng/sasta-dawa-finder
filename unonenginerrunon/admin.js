@@ -379,6 +379,9 @@
   };
   const planName = (p) => PLAN_NAMES[p] || p || 'Free';
   const biz = { users: null, pharmacies: null, payments: null };
+  let usersTotal = 0; // every account on the site (the list holds the first few thousand)
+  let lookupSeq = 0;
+  const lookedUp = new Set(); // emails already asked of the server (cleared on Refresh)
 
   async function loadBusiness(name, force) {
     if (biz[name] && !force) return render(name);
@@ -387,6 +390,10 @@
     try {
       const out = await api(name);
       biz[name] = out[name] || [];
+      if (name === 'users') {
+        usersTotal = out.total || biz.users.length;
+        lookedUp.clear();
+      }
       render(name);
     } catch (err) {
       $(box).innerHTML = `<p class="ad-error">${esc(err.message)}</p>`;
@@ -406,10 +413,26 @@
   function renderUsers() {
     const q = $('#users-search').value.trim().toLowerCase();
     const all = biz.users || [];
-    const list = q
+    let list = q
       ? all.filter((u) => [u.name, u.email, u.phone, u.role, u.plan, planName(u.plan)].some((v) => String(v || '').toLowerCase().includes(q)))
       : all;
-    $('#users-count').textContent = `${list.length} of ${all.length} accounts`;
+    const more = usersTotal > all.length;
+    // Too many accounts to load them all: a full email is looked up on the server.
+    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q);
+    if (more && isEmail && !lookedUp.has(q) && !list.some((u) => String(u.email).toLowerCase() === q)) {
+      lookedUp.add(q);
+      const seq = ++lookupSeq;
+      $('#users-count').textContent = 'Looking up ' + q + '…';
+      api('users', null, { email: q }).then((out) => {
+        if (seq !== lookupSeq) return;
+        (out.users || []).forEach((u) => { if (!all.some((x) => x.id === u.id)) all.push(u); });
+        renderUsers();
+      }).catch((err) => { if (seq === lookupSeq) $('#users-count').textContent = err.message; });
+      if (!list.length) return;
+    }
+    $('#users-count').textContent = more
+      ? `${list.length} shown · ${usersTotal.toLocaleString()} accounts in total. Only ${all.length.toLocaleString()} are loaded here: to find anyone else, type their full email.`
+      : `${list.length} of ${all.length} accounts`;
     if (!list.length) {
       $('#users-list').innerHTML = `<div class="ad-empty">${all.length ? 'No account matches.' : 'No accounts yet.'}</div>`;
       return;
