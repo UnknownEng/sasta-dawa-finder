@@ -12,6 +12,11 @@
        js/download.js does the auto-start (no inline scripts, so the site's CSP allows it). -->
   <script src="/js/download.js"></script>
   <script defer src="/_vercel/insights/script.js"></script>
+  <!-- Vercel Speed Insights -->
+  <script>
+    window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+  </script>
+  <script defer src="/_vercel/speed-insights/script.js"></script>
   <style>
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.55 'IBM Plex Sans', system-ui, sans-serif; background: #F6F5EF; color: #121614; text-align: center; padding: 24px 16px; box-sizing: border-box; }
     main { max-width: 480px; width: 100%; padding: 24px 20px; background: #fff; border: 1px solid #DCD8CC; border-top: 2px dashed #3B413D; border-radius: 4px; box-sizing: border-box; }

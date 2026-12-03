@@ -72,6 +72,11 @@
        the app uses #/hash routes. The Android/iOS build strips this (scripts/build_app.js). -->
   <script data-sd-analytics src="js/va-init.js?v=1"></script>
   <script data-sd-analytics defer src="/_vercel/insights/script.js" data-disable-auto-track="1"></script>
+  <!-- Vercel Speed Insights: tracks Core Web Vitals and performance metrics -->
+  <script>
+    window.si = window.si || function () { (window.siq = window.siq || []).push(arguments); };
+  </script>
+  <script defer src="/_vercel/speed-insights/script.js"></script>
 </head>
 <body>
   <a href="#main" class="skip-link" data-i18n="skip_to_content">Skip to content</a>
